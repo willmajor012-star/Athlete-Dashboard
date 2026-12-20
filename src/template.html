@@ -493,6 +493,7 @@ S.workouts=()=>{const wk=last(D.weeks,13),c=last(well.filter(r=>r.ctl!=null),90)
    const match=(x,q)=>q.toLowerCase().replace(/(\d)\s+(km|k)\b/g,'$1$2').split(/\s+/).every(tok=>{if(!tok)return true;
      if(tok=='long')return x.km>=15;
      const m=tok.match(/^(\d+(?:\.\d+)?)\s*(k|km)$/);if(m){const k=+m[1];return Math.abs(x.km-k)<=Math.max(.4,k*.06)}
+     if(/^\d+$/.test(tok))return x.hay.split(' ').includes(tok);
      return x.hay.includes(tok)});
    let L=RL,cur=RL[0],tok=0;
    const lab=x=>{const t=pd(x.d);return `${t.getDate()} ${MON[t.getMonth()]} ${t.getFullYear()} · ${x.n} · ${x.km.toFixed(1)} km`};
