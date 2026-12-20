@@ -10,11 +10,12 @@ head_extra = '''<meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#121314">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-512.png">
+<link rel="icon" href="/icon-512.png">
 <style>[hidden]{display:none!important}</style>
 '''
 lock = '''<div class="lock" id="lock" hidden>
  <div class="box">
-  <div class="badge" style="margin:0 auto 6px;width:56px;height:56px;font-size:20px;border-radius:16px" aria-hidden="true"></div>
+  <div class="badge" style="margin:0 auto 6px;width:64px;height:64px;border-radius:18px" aria-hidden="true"><svg viewBox="0 0 48 48" width="100%" height="100%" aria-hidden="true"><rect width="48" height="48" rx="13" fill="#3FB3A4"/><rect x="7" y="13" width="34" height="22" rx="11" fill="none" stroke="#0d1a18" stroke-width="2.6" opacity=".35"/><path d="M5 24h9l3.5-8 5 17 4.5-13 2.5 4H43" fill="none" stroke="#0d1a18" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
   <h1 style="font-size:28px;margin:0">Training dashboard</h1>
   <p class="purpose" id="lockMsg">Unlock with Face ID or your fingerprint.</p>
   <button class="btn" id="unlockBtn" type="button">Unlock</button>
