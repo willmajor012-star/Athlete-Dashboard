@@ -1,0 +1,4 @@
+node_modules/
+.netlify/
+netlify/functions/data/data.json
+tools/make_data.py
