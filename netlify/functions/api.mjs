@@ -40,6 +40,30 @@ const store = () => getStore({ name: 'passkeys', consistency: 'strong' });
 async function creds() { return (await store().get('credentials', { type: 'json' })) || []; }
 async function saveCreds(list) { await store().setJSON('credentials', list); }
 
+
+// ---- Strava: on-demand 100 m detail for any run (athlete's own Strava API app; keys kept in Blobs, never in code) ----
+const sv = () => getStore({ name: 'strava', consistency: 'strong' });
+const SA = 'https://www.strava.com';
+async function stravaToken() {
+  const s = sv(), app = await s.get('app', { type: 'json' }), tok = await s.get('token', { type: 'json' });
+  if (!app || !tok) return null;
+  if (tok.expires_at * 1000 > Date.now() + 60000) return tok.access_token;
+  const r = await fetch(SA + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_id: app.id, client_secret: app.secret, grant_type: 'refresh_token', refresh_token: tok.refresh_token }) });
+  if (!r.ok) return null; const t = await r.json(); await s.setJSON('token', t); return t.access_token;
+}
+async function sget(path, at) { const r = await fetch(SA + '/api/v3' + path, { headers: { authorization: 'Bearer ' + at } }); if (!r.ok) throw Object.assign(new Error('Strava ' + r.status), { status: r.status }); return r.json(); }
+function segments(d, t, h, alt) {
+  const mv = [0]; for (let k = 1; k < d.length; k++) { const dd = d[k] - d[k - 1], dt = t[k] - t[k - 1]; mv.push(mv[k - 1] + (dt <= 0 || dd / dt > 1 ? dt : dd / 2.5)); }
+  const at = (x, a) => { for (let k = 1; k < d.length; k++) if (d[k] >= x) { const f = (x - d[k - 1]) / Math.max(0.01, d[k] - d[k - 1]); return a[k - 1] + f * (a[k] - a[k - 1]); } return a[a.length - 1]; };
+  const out = []; let prev = 0, pm = at(0, mv), k0 = 0;
+  for (let e = 100; e <= d[d.length - 1] + 1e-6; e += 100) {
+    const m = at(e, mv); let s = 0, n = 0; while (k0 < d.length && d[k0] < e) { if (h && d[k0] >= prev) { s += h[k0]; n++; } k0++; }
+    out.push([Math.round((m - pm) * 10), h ? Math.round(n ? s / n : at(e, h)) : 0, alt ? Math.round(at(e, alt) * 10) / 10 : 0]); prev = e; pm = m;
+  }
+  return out;
+}
+
 export default async (req) => {
   if (!secret() || !process.env.SETUP_CODE) return json({ error: 'Server not configured' }, 500);
   const url = new URL(req.url), route = url.pathname.replace(/^\/api\//, '');
@@ -54,6 +78,51 @@ export default async (req) => {
     return json({ unlocked: readSigned(ck.sess) === 'ok', devices: (await creds()).length });
   }
   if (route === 'logout') return json({ ok: true }, 200, { 'set-cookie': cookie('sess', '', 0) });
+
+
+  if (route.startsWith('strava/')) {
+    const s = sv(), sub = route.slice(7), ok = readSigned(ck.sess) === 'ok';
+    if (sub === 'callback') {
+      if (readSigned(url.searchParams.get('state')) !== 'strava') return new Response('Link expired. Go back to the dashboard and tap Connect Strava again.', { status: 400 });
+      const app = await s.get('app', { type: 'json' }); const code = url.searchParams.get('code');
+      if (!app || !code) return new Response('Strava did not send a code. Try again from the dashboard.', { status: 400 });
+      const r = await fetch(SA + '/oauth/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: app.id, client_secret: app.secret, code, grant_type: 'authorization_code' }) });
+      if (!r.ok) return new Response('Strava refused the connection (' + r.status + '). Check the Client ID and Secret.', { status: 400 });
+      const t = await r.json(); await s.setJSON('token', { access_token: t.access_token, refresh_token: t.refresh_token, expires_at: t.expires_at });
+      return new Response(null, { status: 302, headers: { location: '/#workouts' } });
+    }
+    if (!ok) return json({ error: 'locked' }, 401);
+    if (sub === 'status') return json({ app: !!(await s.get('app')), connected: !!(await s.get('token')) });
+    if (sub === 'setup' && req.method === 'POST') {
+      const id = String(body.id || '').replace(/\D/g, ''), sec = String(body.secret || '').trim();
+      if (!id || sec.length < 20) return json({ error: 'That does not look like a Client ID and Client Secret.' }, 400);
+      await s.setJSON('app', { id, secret: sec }); await s.delete('token');
+      return json({ go: `${SA}/oauth/authorize?client_id=${id}&response_type=code&approval_prompt=auto&scope=activity:read_all&redirect_uri=${encodeURIComponent(origin + '/api/strava/callback')}&state=${encodeURIComponent(signed('strava', 900))}` });
+    }
+    if (sub === 'connect') {
+      const app = await s.get('app', { type: 'json' }); if (!app) return json({ error: 'no app' }, 400);
+      return json({ go: `${SA}/oauth/authorize?client_id=${app.id}&response_type=code&approval_prompt=auto&scope=activity:read_all&redirect_uri=${encodeURIComponent(origin + '/api/strava/callback')}&state=${encodeURIComponent(signed('strava', 900))}` });
+    }
+    if (sub === 'run') {
+      const date = url.searchParams.get('d') || '', km = +url.searchParams.get('km') || 0;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: 'bad date' }, 400);
+      const key = 'seg/' + date + '/' + km.toFixed(1), cached = await s.get(key, { type: 'json' }); if (cached) return json(cached);
+      const at = await stravaToken(); if (!at) return json({ error: 'not connected' }, 409);
+      try {
+        const t0 = Date.parse(date + 'T00:00:00Z') / 1000;
+        const list = await sget(`/athlete/activities?after=${t0 - 86400}&before=${t0 + 2 * 86400}&per_page=50`, at);
+        const runs = list.filter((a) => /Run/.test(a.sport_type || a.type) && (a.start_date_local || '').slice(0, 10) === date);
+        const best = runs.sort((a, b) => Math.abs(a.distance / 1000 - km) - Math.abs(b.distance / 1000 - km))[0];
+        if (!best || Math.abs(best.distance / 1000 - km) > Math.max(0.5, km * 0.08)) return json({ error: 'No matching run on Strava for that day.' }, 404);
+        const st = await sget(`/activities/${best.id}/streams?keys=distance,time,heartrate,altitude&key_by_type=true`, at);
+        if (!st.distance || !st.time) return json({ error: 'That run has no GPS distance on Strava (treadmill?).' }, 404);
+        const out = { id: String(best.id), d: date, n: best.name, km: Math.round(best.distance / 10) / 100, alt0: st.altitude ? st.altitude.data[0] : 0,
+          seg: segments(st.distance.data, st.time.data, st.heartrate && st.heartrate.data, st.altitude && st.altitude.data) };
+        await s.setJSON(key, out); return json(out);
+      } catch (e) { return json({ error: e.status === 429 ? 'Strava rate limit reached, try again in 15 minutes.' : e.message }, e.status === 429 ? 429 : 502); }
+    }
+    return json({ error: 'not found' }, 404);
+  }
 
   if (route === 'register/options') {
     const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
