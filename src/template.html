@@ -94,6 +94,11 @@ canvas{display:block;width:100%;height:100%}
 .pick button{flex:none;height:32px;border-radius:16px;border:1px solid var(--line);background:none;color:var(--mute);font-size:13px;font-weight:600;padding:0 12px;cursor:pointer;white-space:nowrap}
 .pick button[aria-pressed=true]{background:var(--ink);color:#121314;border-color:var(--ink)}
 .pick button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.rnav{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center}.rnav select{grid-column:1/-1;grid-row:1}
+.rnav button{height:40px;border-radius:12px;border:1px solid var(--line);background:#121314;color:var(--ink);font-size:14px;font-weight:600;padding:0 12px;cursor:pointer;white-space:nowrap}
+.rnav button:disabled{opacity:.35;cursor:default}
+.rnav select{height:40px;min-width:0;width:100%;border-radius:12px;border:1px solid var(--line);background:#121314;color:var(--ink);padding:0 10px;font-size:14px;text-overflow:ellipsis}
+#rvF button[aria-pressed=true]{background:var(--ink);color:#121314;border-color:var(--ink)}
 .xc{touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair}
 .xh{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.xh .m{color:var(--mute);font-size:13px}
 .xs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.xs b{display:block;font-size:20px;font-weight:500;letter-spacing:-.02em;white-space:nowrap}.xs span{color:var(--mute);font-size:12px}
@@ -454,7 +459,7 @@ S.workouts=()=>{const wk=last(D.weeks,13),c=last(well.filter(r=>r.ctl!=null),90)
  return {date:fdl(D.pulled)+' · last 90 days',h:[`Fitness is ${T.ctl} and building.`,`Fatigue is ${T.atl}.`],
  facts:[`<b>${D.acts.filter(a=>a.type=='Run').length}</b> runs in 90 days`,`<b>${Math.round(D.acts.filter(a=>a.type=='Run').reduce((s,a)=>s+a.km,0))}</b> km run`,`<b>${Math.round(D.acts.filter(a=>/Ride|E-bike/.test(a.type)).reduce((s,a)=>s+a.km,0))}</b> km cycled`],
  cards:[
-  (D.segRuns&&D.segRuns.length?card('c4','Run explorer, every 100 m',pill('Last '+D.segRuns.length+' runs'),`<div class="pick" id="segPick">${D.segRuns.map((r,i)=>`<button type="button" aria-pressed="${i==0}" data-i="${i}">${esc(fd(r.d))} · ${esc(r.n)}</button>`).join('')}</div><div id="xRoot" style="display:grid;gap:12px"><div class="xo" style="display:grid;gap:8px"></div><div class="qk" id="segQ"><button type="button" data-q="all">Whole run</button><button type="button" data-q="10">Fastest 1 km</button><button type="button" data-q="4">Fastest 400 m</button><button type="button" data-q="half2">Second half</button></div><div class="ch xc" style="min-height:230px"></div></div><div class="note">One bar per 100 m: taller is faster, colour is your heart-rate zone (LTHR ${D.hrZones.lthr}). Grey strip underneath is elevation. Tap a km split below to jump to it. Any run since 2015 opens the same way from <a href="#analyse" style="color:var(--acc)">Analyse</a>.</div><div id="segS" style="display:grid;gap:10px"></div><div class="x2"><div><h4>Km splits</h4><div id="segSp"></div></div><div><h4>Distance at each pace</h4><div id="segB"></div></div></div>`,src('Strava (distance, time and heart rate streams)',GAR)):''),
+  card('c4','Run explorer, every 100 m',pill('Any run','acc'),`<div class="rnav"><select id="rvSel" aria-label="Pick a run"></select><button type="button" id="rvPrev" aria-label="Older run">&#8249; Older</button><button type="button" id="rvNext" aria-label="Newer run">Newer &#8250;</button></div><div class="fl" style="grid-template-columns:1fr"><label>Find a run<input type="search" id="rvQ" placeholder="e.g. a place, 2019, 21 km, Apr 2020"></label></div><div class="qk" id="rvF"><button type="button" data-f="">All</button><button type="button" data-f="5 km">5K</button><button type="button" data-f="10 km">10K</button><button type="button" data-f="long">15 km+</button></div><div class="sub" id="rvC"></div><div id="rvX"></div>`,src('Garmin FIT files and Strava (100 m detail)',GAR)),
   card('c4','Pace trend, every run',pill(D.hist.length+' runs'),`<div class="qk" id="trR"><button type="button" data-r="1">1 year</button><button type="button" data-r="3">3 years</button><button type="button" data-r="all">All</button><span style="width:10px"></span><button type="button" data-m="pace">Pace</button><button type="button" data-m="eff">Efficiency</button></div><div id="trS"></div><div class="ch" id="trC" style="min-height:230px"></div><div class="legend"><span><span class="dot" style="background:#9FE0D6"></span>Under 8 km</span><span><span class="dot" style="background:#3FB3A4"></span>8 to 15 km</span><span><span class="dot" style="background:#E5A93B"></span>15 km and over</span><span><span class="dot" style="background:#F2F0EC"></span>Running median</span></div><div class="note" id="trN"></div>`,src(D.histSrc,"Claude's calculation")),
   card('c4','Training bands, by month',pill('Run km'),`<div class="qk" id="bdR"><button type="button" data-r="1">1 year</button><button type="button" data-r="3">3 years</button><button type="button" data-r="all">All</button><span style="width:10px"></span><button type="button" data-m="pace">By pace</button><button type="button" data-m="hr">By heart-rate zone</button></div><div class="ch" id="bdC" style="min-height:200px"></div><div class="legend" id="bdL"></div><div class="note">By pace: each run goes in one band by its average pace. By heart-rate zone: uses your watch's recorded time in each zone (Garmin's zones), or the run's average heart rate where that is missing.</div>`,src(D.histSrc,GAR)),
   card('c2','Fitness and fatigue',pill(`Form ${T.tsb}`,T.tsb>-10?'ok':'warn'),`<div class="ch" id="pmc" style="min-height:180px"></div><div class="legend"><span><span class="dot" style="background:var(--acc)"></span>Fitness (CTL)</span><span><span class="dot" style="background:#8A8F98"></span>Fatigue (ATL)</span></div>`,src('intervals.icu',GNOTE)),
@@ -480,10 +485,31 @@ S.workouts=()=>{const wk=last(D.weeks,13),c=last(well.filter(r=>r.ctl!=null),90)
    const bd=()=>{const R=D.hist.filter(r=>r[0]>=sinceRange(bt.r));const cats=bandsChart($('#bdC'),R,bt.m)||[];$('#bdL').innerHTML=cats.map(c=>`<span><span class="dot" style="background:${c[2]}"></span>${esc(c[1])}</span>`).join('');$('#bdR').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r==bt.r||b.dataset.m==bt.m))};
    $('#trR').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;b.dataset.r?st.r=b.dataset.r:st.m=b.dataset.m;tr()});
    $('#bdR').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;b.dataset.r?bt.r=b.dataset.r:bt.m=b.dataset.m;$('#bdC').innerHTML='';bd()});tr();bd()}
-  if(D.segRuns&&D.segRuns.length){let cur=0;const show=i=>{cur=i;const R=D.segRuns[i],root=$('#xRoot');root.querySelector('.xc').innerHTML='';explorer(root,R);$('#segS').innerHTML=segStats(R);$('#segSp').innerHTML=splitsHTML(R);$('#segB').innerHTML=bandsHTML(R);document.querySelectorAll('#segS [data-t],#segB [data-t]').forEach(el=>bindTip(el,()=>esc(el.dataset.t)));$('#segPick').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.i==i))};
-   $('#segPick').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
-   $('#segQ').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const R=D.segRuns[cur],N=R.seg.length,q=b.dataset.q;$('#xRoot')._set(q=='all'?null:q=='half2'?[Math.floor(N/2),N]:fastest(R,+q))});
-   $('#segSp').addEventListener('click',e=>{const b=e.target.closest('.spr[data-a]');if(b)$('#xRoot')._set([+b.dataset.a,+b.dataset.b])});show(0)}
+  {const RL=[];const seen=new Set();
+   (D.segRuns||[]).forEach(x=>{RL.push({d:x.d,km:x.km,n:x.n||'Run',p:x.km?null:null,row:[x.d,x.km]});seen.add(x.d+'/'+Math.round(x.km))});
+   D.hist.forEach(r=>{if(!seen.has(r[0]+'/'+Math.round(r[1])))RL.push({d:r[0],km:r[1],n:r[5]||'Run',p:r[2]/r[1],row:r})});
+   RL.sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:b.km-a.km);
+   RL.forEach(x=>{const t=pd(x.d);x.hay=`${x.n} ${x.d} ${DAY[t.getDay()]} ${t.getDate()} ${MON[t.getMonth()]} ${t.getFullYear()}`.toLowerCase()});
+   const match=(x,q)=>q.toLowerCase().replace(/(\d)\s+(km|k)\b/g,'$1$2').split(/\s+/).every(tok=>{if(!tok)return true;
+     if(tok=='long')return x.km>=15;
+     const m=tok.match(/^(\d+(?:\.\d+)?)\s*(k|km)$/);if(m){const k=+m[1];return Math.abs(x.km-k)<=Math.max(.4,k*.06)}
+     return x.hay.includes(tok)});
+   let L=RL,cur=RL[0],tok=0;
+   const lab=x=>{const t=pd(x.d);return `${t.getDate()} ${MON[t.getMonth()]} ${t.getFullYear()} · ${x.n} · ${x.km.toFixed(1)} km`};
+   const fill=()=>{$('#rvSel').innerHTML=L.slice(0,800).map((x,i)=>`<option value="${i}"${x===cur?' selected':''}>${esc(lab(x))}</option>`).join('')||'<option>No runs match</option>';
+     $('#rvC').textContent=L.length==RL.length?`${RL.length} runs, newest first. Use Older and Newer to step through them.`:`${L.length} run${L.length==1?'':'s'} match${L.length>800?' (showing the newest 800)':''}.`};
+   const go=async x=>{if(!x)return;cur=x;const i=L.indexOf(x);$('#rvSel').value=i;$('#rvPrev').disabled=i<0||i>=Math.min(L.length,800)-1;$('#rvNext').disabled=i<=0;
+     const my=++tok,box=$('#rvX');box.innerHTML=`<div class="xh"><b>${esc(x.n)}</b><span class="m">${fdl(x.d)} ${x.d.slice(0,4)} · ${x.km.toFixed(2)} km${x.p?' · '+mmss(x.p)+'/km':''}</span></div><div class="sub" style="margin-top:8px">Loading 100 m detail...</div>`;
+     try{const seg=await loadSeg(x.row);if(my!==tok)return;mountExplorer(box,seg);box.insertAdjacentHTML('afterbegin',`<div class="xh"><b>${esc(x.n)}</b><span class="m">${fdl(x.d)} ${x.d.slice(0,4)} · ${x.km.toFixed(2)} km${x.p?' · '+mmss(x.p)+'/km':''}</span></div>`)}
+     catch(e){if(my!==tok)return;box.querySelector('.sub').textContent=e.message}};
+   const filt=q=>{L=q?RL.filter(x=>match(x,q)):RL;fill();go(L.includes(cur)?cur:L[0]);if(!L.length)$('#rvX').innerHTML=''};
+   $('#rvSel').addEventListener('change',e=>go(L[+e.target.value]));
+   $('#rvPrev').addEventListener('click',()=>go(L[L.indexOf(cur)+1]));
+   $('#rvNext').addEventListener('click',()=>go(L[L.indexOf(cur)-1]));
+   let qt;$('#rvQ').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{setF('');filt(e.target.value.trim())},250)});
+   const setF=f=>$('#rvF').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f==f));
+   $('#rvF').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('#rvQ').value='';setF(b.dataset.f);filt(b.dataset.f)});
+   setF('');fill();go(cur)}
   bars($('#ldB'),days.map(d=>{const L=D.acts.filter(a=>a.d==d).reduce((s,a)=>s+(a.load||0),0);return {label:DAY[pd(d).getDay()][0],parts:[{v:L,color:'#5FCBBB'}],tip:`<b>${fdl(d)}</b><br>Load ${L}`}}),{noAxis:1});
  }}};
 S.race=()=>{const nw=D.planWeeks.find(w=>w[1]>weekStart)||pw;const nwEnd=iso(new Date(pd(nw[1]).getTime()+6*864e5));
