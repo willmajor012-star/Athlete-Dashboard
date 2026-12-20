@@ -95,6 +95,15 @@ canvas{display:block;width:100%;height:100%}
 .pick button{flex:none;height:32px;border-radius:16px;border:1px solid var(--line);background:none;color:var(--mute);font-size:13px;font-weight:600;padding:0 12px;cursor:pointer;white-space:nowrap}
 .pick button[aria-pressed=true]{background:var(--ink);color:#121314;border-color:var(--ink)}
 .pick button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.xc{touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.xh{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.xh .m{color:var(--mute);font-size:13px}
+.xs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.xs b{display:block;font-size:20px;font-weight:500;letter-spacing:-.02em;white-space:nowrap}.xs span{color:var(--mute);font-size:12px}
+.qk{display:flex;gap:6px;flex-wrap:wrap}.qk button{flex:none;height:30px;border-radius:15px;border:1px solid var(--line);background:none;color:var(--ink);font-size:13px;font-weight:600;padding:0 12px;cursor:pointer}.qk button:hover{border-color:var(--acc)}
+.x2{display:grid;grid-template-columns:3fr 2fr;gap:18px}.x2 h4{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--mute)}
+.spl{display:flex;flex-direction:column}.spr{display:grid;grid-template-columns:52px 50px 1fr 40px 44px;gap:10px;align-items:center;padding:6px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font-size:14px;text-align:left;cursor:pointer}.spr span:nth-child(n+4){text-align:right}.spr small{color:var(--mute)}
+.spr:hover{background:#232427}.sph{cursor:default;color:var(--mute);font-size:12px;border-top:0}.sph:hover{background:none}
+.spb{height:10px;background:#26282B;border-radius:5px;overflow:hidden;display:block}.spb i{display:block;height:100%;border-radius:5px}
+.bnd{display:grid;grid-template-columns:40px 1fr 52px;gap:8px;align-items:center;font-size:13px;padding:3px 0}.bnd span:last-child{text-align:right;color:var(--mute)}
 .zbar{display:flex;height:12px;border-radius:6px;overflow:hidden;gap:2px}
 .stats3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .stats3 b{display:block;font-size:20px;font-weight:500;letter-spacing:-.02em}.stats3 span{color:var(--mute);font-size:12px}
@@ -126,6 +135,7 @@ canvas{display:block;width:100%;height:100%}
  .sess{grid-template-columns:70px 1fr auto}.sess .x{display:none}
  .ax{font-size:12px}.note,.ft,.legend{font-size:13px}.tag{font-size:12px}.wd{font-size:13px}.hm{font-size:12px}
  .wk{grid-template-columns:minmax(0,1fr);gap:6px}.wd{min-height:0;display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:2px 10px;padding:10px 12px;align-items:start}.wd .n{grid-row:span 2}.wd .s{font-size:14px}.wd .k{grid-column:2}.wd .st{grid-column:3;grid-row:1;margin:0;font-size:12px}
+ .xs{grid-template-columns:repeat(3,minmax(0,1fr))}.x2{grid-template-columns:minmax(0,1fr)}
  .ph .pl{display:none}.ph .ps{display:inline}
  .rail{padding-bottom:env(safe-area-inset-bottom);height:calc(64px + env(safe-area-inset-bottom))}
 }
@@ -165,7 +175,7 @@ const src=(...a)=>'<div class="ft"><span>'+a.map(esc).join(' · ')+'</span></div
 const pill=(t,c='')=>`<span class="pill ${c}">${esc(t)}</span>`;
 const card=(cls,title,p,body,foot)=>`<section class="card ${cls}"><div class="hd"><div class="ttl">${esc(title)}</div>${p||''}</div>${body}${foot}</section>`;
 const num=(v,dec=0,unit='')=>`<div class="big"><span data-count="${v}" data-dec="${dec}">${(+v).toFixed(dec)}</span>${unit?`<small>${esc(unit)}</small>`:''}</div>`;
-const mmss=s=>Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0');
+const mmss=s=>{s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const last=(a,n)=>a.slice(Math.max(0,a.length-n));
 
 /* ---------- tooltip ---------- */
@@ -241,28 +251,68 @@ function routeMap(host,pts,meta){
  draw();new ResizeObserver(()=>{if(host.clientWidth!==host._w){host._w=host.clientWidth;draw()}}).observe(host);
 }
 
-/* 100 m segments: one bar per 100 m, height = speed, colour = heart-rate zone */
+/* Run explorer: one bar per 100 m (height = pace, colour = HR zone), elevation strip,
+   drag to select a stretch, drag the selection to move it, drag its edges to resize. */
 const ZC=[['Z1','#7C8189',140],['Z2','#3FB3A4',150],['Z3','#9FE0D6',158],['Z4','#E5A93B',167],['Z5','#E5534B',999]];
 const zoneOf=h=>ZC.findIndex(z=>h<z[2]);
-function segChart(host,run){host._run=run;
- const draw=()=>{const run=host._run;if(!host.isConnected||host.clientWidth<40)return;host.innerHTML='';const W=host.clientWidth,H=host.clientHeight||170,P={l:38,r:4,t:8,b:20};
-  const seg=run.seg,fast=Math.min(...seg.map(x=>x[0])),SLOW=480,lo=1/SLOW,hi=1/(fast*.96);
-  const Y=v=>P.t+(1-(Math.max(lo,v)-lo)/(hi-lo))*(H-P.t-P.b),bw=(W-P.l-P.r)/seg.length;
-  const s=svgEl('svg',{viewBox:`0 0 ${W} ${H}`});
+const SLOW=480;
+function rangeStats(run,a,b){const sg=run.seg.slice(a,b),n=sg.length;if(!n)return null;
+ const t=sg.reduce((s,x)=>s+x[0]/10,0),hr=Math.round(sg.reduce((s,x)=>s+x[1],0)/n);
+ let up=0,dn=0,prev=a?run.seg[a-1][2]:run.alt0;sg.forEach(x=>{const d=x[2]-prev;d>0?up+=d:dn-=d;prev=x[2]});
+ return {km:n/10,t,pace:t/(n/10),hr,up:Math.round(up),dn:Math.round(dn),fast:Math.min(...sg.map(x=>x[0]))}}
+const hms=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+function fastest(run,n){let best=null;for(let i=0;i+n<=run.seg.length;i++){const t=run.seg.slice(i,i+n).reduce((s,x)=>s+x[0],0);if(!best||t<best[0])best=[t,i]}return best?[best[1],best[1]+n]:null}
+function explorer(root,run){
+ const host=root.querySelector('.xc'),out=root.querySelector('.xo');let sel=null,drag=null;
+ const seg=run.seg,N=seg.length;const P={l:38,r:6,t:8,b:56};
+ const fast=Math.min(...seg.map(x=>x[0])),lo=1/SLOW,hi=1/(fast*.96);
+ const alts=[run.alt0,...seg.map(x=>x[2])],amin=Math.min(...alts),amax=Math.max(...alts,amin+10);
+ let W=0,H=0,bw=0;const X=i=>P.l+i*bw,idx=x=>Math.max(0,Math.min(N,Math.round((x-P.l)/bw)));
+ const say=()=>{const a=sel?sel[0]:0,b=sel?sel[1]:N,r=rangeStats(run,a,b);
+  out.innerHTML=`<div class="xh">${sel?`<b>${(a/10).toFixed(1)} to ${(b/10).toFixed(1)} km</b>`:'<b>Whole run</b>'}<span class="m">${sel?'Drag the shaded stretch to move it, or its edges to resize':'Drag across the bars to pick a stretch'}</span></div>
+  <div class="xs"><div><b>${r.km.toFixed(1)}</b><span>km</span></div><div><b>${mmss(r.pace)}</b><span>pace /km</span></div><div><b>${hms(r.t)}</b><span>moving time</span></div><div><b>${r.hr}</b><span>bpm avg, ${ZC[zoneOf(r.hr)][0]}</span></div><div><b>+${r.up} / −${r.dn}</b><span>metres up / down</span></div><div><b>${mmss(r.fast)}</b><span>fastest 100 m</span></div></div>`};
+ const draw=()=>{if(!host.isConnected||host.clientWidth<40)return;host.innerHTML='';W=host.clientWidth;H=host.clientHeight||230;bw=(W-P.l-P.r)/N;
+  const base=H-P.b,s=svgEl('svg',{viewBox:`0 0 ${W} ${H}`}),Y=v=>P.t+(1-(Math.max(lo,v)-lo)/(hi-lo))*(base-P.t);
   [SLOW,Math.round((SLOW+fast)/2/15)*15,Math.ceil(fast/15)*15].forEach(pc=>{const y=Y(1/pc);s.append(svgEl('line',{class:'gl',x1:P.l,x2:W-P.r,y1:y,y2:y}));const t=svgEl('text',{class:'ax',x:P.l-6,y:y+4,'text-anchor':'end'});t.textContent=mmss(pc);s.append(t)});
-  const km=seg.length/10,step=km>12?5:km>6?2:1;for(let k=0;k<=km;k+=step){const t=svgEl('text',{class:'ax',x:Math.min(W-P.r-8,P.l+k*10*bw),y:H-4,'text-anchor':k?'middle':'start'});t.textContent=k+(k?'':' km');s.append(t)}
-  const g=svgEl('g',{});seg.forEach(([pc,h],i)=>{const y=Y(1/pc),r=svgEl('rect',{x:P.l+i*bw+(bw>3?.5:0),y,width:Math.max(1,bw-(bw>3?1:0)),height:Math.max(1.5,H-P.b-y),fill:pc>=SLOW?'#34363A':ZC[zoneOf(h)][1]});
-   if(!RM){r.style.transformOrigin=`0 ${H-P.b}px`;r.style.transformBox='view-box';r.animate([{transform:'scaleY(0)'},{transform:'scaleY(1)'}],{duration:500,delay:i*(600/seg.length),easing:'ease-out',fill:'backwards'})}g.append(r)});s.append(g);
-  const hl=svgEl('rect',{y:P.t,height:H-P.t-P.b,fill:'#F2F0EC',opacity:.12,visibility:'hidden'});s.append(hl);host.append(s);
-  bindTip(s,e=>{const r=s.getBoundingClientRect(),i=Math.floor((e.clientX-r.left-P.l)/bw);if(i<0||i>=seg.length){hl.setAttribute('visibility','hidden');return null}
-   hl.setAttribute('x',P.l+i*bw);hl.setAttribute('width',Math.max(2,bw));hl.setAttribute('visibility','visible');const [pc,h]=seg[i];
-   return `<b>${(i/10).toFixed(1)} to ${((i+1)/10).toFixed(1)} km</b><br>${pc>=SLOW?'Stopped or walking':mmss(pc)+'/km'}<br>${h} bpm, ${ZC[zoneOf(h)][0]}`});
-  s.addEventListener('pointerleave',()=>hl.setAttribute('visibility','hidden'))};
- draw();if(!host._ro){host._ro=new ResizeObserver(()=>{if(host.clientWidth!==host._w){host._w=host.clientWidth;draw()}});host._ro.observe(host)}
+  seg.forEach(([pc,h],i)=>{const y=Y(1/pc),r=svgEl('rect',{x:X(i)+(bw>3?.5:0),y,width:Math.max(1,bw-(bw>3?1:0)),height:Math.max(1.5,base-y),fill:pc>=SLOW?'#34363A':ZC[zoneOf(h)][1]});
+   if(!RM){r.style.transformOrigin=`0 ${base}px`;r.style.transformBox='view-box';r.animate([{transform:'scaleY(0)'},{transform:'scaleY(1)'}],{duration:450,delay:i*(500/N),easing:'ease-out',fill:'backwards'})}s.append(r)});
+  const eT=base+8,eB=H-20,EY=v=>eB-(v-amin)/(amax-amin)*(eB-eT);
+  s.append(svgEl('path',{d:`M${P.l},${eB}`+alts.map((v,i)=>`L${X(i).toFixed(1)},${EY(v).toFixed(1)}`).join('')+`L${X(N)},${eB}Z`,fill:'#3A3D42'}));
+  const et=svgEl('text',{class:'ax',x:P.l-6,y:eB-2,'text-anchor':'end'});et.textContent=Math.round(amin)+'m';s.append(et);
+  const km=N/10,step=km>12?5:km>6?2:1;for(let k=0;k<=km;k+=step){const t=svgEl('text',{class:'ax',x:Math.min(W-P.r-8,X(k*10)),y:H-4,'text-anchor':k?'middle':'start'});t.textContent=k+(k?'':' km');s.append(t)}
+  const sh=svgEl('g',{visibility:sel?'visible':'hidden'});const sr=svgEl('rect',{y:P.t-4,height:eB-P.t+4,fill:'#F2F0EC',opacity:.14,rx:4}),h1=svgEl('rect',{y:P.t-4,height:eB-P.t+4,width:3,fill:'#F2F0EC',rx:1.5}),h2=h1.cloneNode();sh.append(sr,h1,h2);s.append(sh);
+  const hv=svgEl('rect',{y:P.t,height:base-P.t,fill:'#F2F0EC',opacity:.1,visibility:'hidden'});s.append(hv);host.append(s);
+  const paint=()=>{if(!sel){sh.setAttribute('visibility','hidden');return}sh.setAttribute('visibility','visible');sr.setAttribute('x',X(sel[0]));sr.setAttribute('width',Math.max(2,X(sel[1])-X(sel[0])));h1.setAttribute('x',X(sel[0])-1.5);h2.setAttribute('x',X(sel[1])-1.5)};
+  host._paint=paint;paint();
+  const px=e=>e.clientX-s.getBoundingClientRect().left;
+  s.addEventListener('pointerdown',e=>{const x=px(e),i=idx(x);if(x<P.l-10)return;s.setPointerCapture(e.pointerId);hideTip();
+   if(sel&&Math.abs(x-X(sel[0]))<12)drag={m:'a'};else if(sel&&Math.abs(x-X(sel[1]))<12)drag={m:'b'};
+   else if(sel&&i>sel[0]&&i<sel[1])drag={m:'move',o:i-sel[0],w:sel[1]-sel[0]};else{drag={m:'new',s:i};sel=[i,Math.min(N,i+1)]}
+   paint();say()});
+  s.addEventListener('pointermove',e=>{const x=px(e),i=idx(x);
+   if(!drag){const k=Math.floor((x-P.l)/bw);if(k<0||k>=N){hv.setAttribute('visibility','hidden');hideTip();return}hv.setAttribute('x',X(k));hv.setAttribute('width',Math.max(2,bw));hv.setAttribute('visibility','visible');const [pc,h,al]=seg[k];
+    showTip(`<b>${(k/10).toFixed(1)} to ${((k+1)/10).toFixed(1)} km</b><br>${pc>=SLOW?'Stopped or walking':mmss(pc)+'/km'}<br>${h} bpm, ${ZC[zoneOf(h)][0]}<br>${al} m elevation`,e.clientX,e.clientY);return}
+   if(drag.m=='new')sel=i>=drag.s?[drag.s,Math.max(drag.s+1,i)]:[i,drag.s];
+   else if(drag.m=='move'){const a=Math.max(0,Math.min(N-drag.w,i-drag.o));sel=[a,a+drag.w]}
+   else if(drag.m=='a')sel=[Math.min(i,sel[1]-1),sel[1]];else sel=[sel[0],Math.max(i,sel[0]+1)];
+   paint();say()});
+  const end=()=>{if(drag&&sel&&sel[1]-sel[0]<2&&drag.m=='new')sel=null;drag=null;paint();say()};
+  s.addEventListener('pointerup',end);s.addEventListener('pointercancel',end);
+  s.addEventListener('pointerleave',()=>{hv.setAttribute('visibility','hidden');if(!drag)hideTip()});
+ };
+ root._set=r=>{sel=r;host._paint&&host._paint();say()};
+ host._draw=draw;draw();say();if(!host._ro){host._ro=new ResizeObserver(()=>{if(host.clientWidth!==host._w){host._w=host.clientWidth;host._draw()}});host._ro.observe(host)}
 }
-function segStats(run){const mv=run.seg.filter(x=>x[0]<480),f=Math.min(...mv.map(x=>x[0])),fi=run.seg.findIndex(x=>x[0]==f),avg=mv.reduce((a,x)=>a+x[0],0)/mv.length;
+function splitsHTML(run){const N=run.seg.length,rows=[];for(let k=0;k*10<N;k++){const a=k*10,b=Math.min(N,a+10),r=rangeStats(run,a,b);rows.push([k,a,b,r])}
+ const ps=rows.filter(r=>r[3].km>=.5).map(r=>r[3].pace),pf=Math.min(...ps),pl=Math.max(...ps);
+ return `<div class="spl"><div class="spr sph"><span>km</span><span>pace</span><span></span><span>bpm</span><span>elev</span></div>${rows.map(([k,a,b,r])=>`<button type="button" class="spr" data-a="${a}" data-b="${b}"><span>${k+1}${r.km<1?` <small>(${r.km.toFixed(1)})</small>`:''}</span><span>${mmss(r.pace)}</span><span class="spb"><i style="width:${pl>pf?(18+82*(pl-r.pace)/(pl-pf)).toFixed(0):100}%;background:${ZC[zoneOf(r.hr)][1]}"></i></span><span>${r.hr}</span><span>${r.up-r.dn>0?'+':''}${r.up-r.dn}</span></button>`).join('')}</div>`}
+function bandsHTML(run){const mv=run.seg.filter(x=>x[0]<SLOW);if(!mv.length)return'';const B=15,lo=Math.floor(Math.min(...mv.map(x=>x[0]))/B)*B,hi=Math.ceil(Math.max(...mv.map(x=>x[0]))/B)*B;const c={};mv.forEach(x=>{const k=Math.floor(x[0]/B)*B;c[k]=(c[k]||0)+1});
+ const ks=Object.keys(c).map(Number).sort((a,b)=>a-b),mx=Math.max(...Object.values(c));
+ return `<div class="bands">${ks.map(k=>`<div class="bnd" data-t="${mmss(k)} to ${mmss(k+B)}/km: ${(c[k]/10).toFixed(1)} km"><span>${mmss(k)}</span><span class="spb"><i style="width:${(c[k]/mx*100).toFixed(0)}%;background:var(--acc)"></i></span><span>${(c[k]/10).toFixed(1)} km</span></div>`).join('')}</div>`}
+function segStats(run){const mv=run.seg.filter(x=>x[0]<SLOW),avg=mv.reduce((a,x)=>a+x[0],0)/mv.length;
  const sd=Math.sqrt(mv.reduce((a,x)=>a+(x[0]-avg)**2,0)/mv.length),zc=ZC.map(()=>0);mv.forEach(x=>zc[zoneOf(x[1])]++);
- return `<div class="stats3"><div><b>${mmss(f)}</b><span>Fastest 100 m, at ${(fi/10).toFixed(1)} km</span></div><div><b>${mmss(avg)}</b><span>Average moving pace</span></div><div><b>±${Math.round(sd)} s</b><span>Pace swing per 100 m</span></div></div>
+ const f1=fastest(run,10),f4=fastest(run,4),fs=r=>r?mmss(rangeStats(run,...r).pace):'-';
+ return `<div class="stats3"><div><b>${fs(f4)}</b><span>Fastest 400 m pace</span></div><div><b>${fs(f1)}</b><span>Fastest 1 km pace</span></div><div><b>±${Math.round(sd)} s</b><span>Pace swing per 100 m</span></div></div>
  <div class="zbar" aria-label="Distance by heart-rate zone">${zc.map((n,i)=>n?`<i style="flex:${n};background:${ZC[i][1]}" data-t="${ZC[i][0]}: ${(n/10).toFixed(1)} km"></i>`:'').join('')}</div>
  <div class="legend">${ZC.map((z,i)=>zc[i]?`<span><span class="dot" style="background:${z[1]}"></span>${z[0]} ${(zc[i]/10).toFixed(1)} km</span>`:'').join('')}<span><span class="dot" style="background:#34363A"></span>Stopped or walking</span></div>`}
 
@@ -351,7 +401,7 @@ S.workouts=()=>{const wk=last(D.weeks,13),c=last(well.filter(r=>r.ctl!=null),90)
  return {date:fdl(D.pulled)+' · last 90 days',h:[`Fitness is ${T.ctl} and building.`,`Fatigue is ${T.atl}.`],
  facts:[`<b>${D.acts.filter(a=>a.type=='Run').length}</b> runs in 90 days`,`<b>${Math.round(D.acts.filter(a=>a.type=='Run').reduce((s,a)=>s+a.km,0))}</b> km run`,`<b>${Math.round(D.acts.filter(a=>/Ride|E-bike/.test(a.type)).reduce((s,a)=>s+a.km,0))}</b> km cycled`],
  cards:[
-  (D.segRuns&&D.segRuns.length?card('c4','Every 100 m',pill('Last '+D.segRuns.length+' runs'),`<div class="pick" id="segPick">${D.segRuns.map((r,i)=>`<button type="button" aria-pressed="${i==0}" data-i="${i}">${esc(fd(r.d))} · ${esc(r.n)}</button>`).join('')}</div><div class="ch" id="segC" style="min-height:170px"></div><div id="segS" style="display:grid;gap:10px"></div><div class="note">One bar per 100 m. Taller is faster; colour is your heart-rate zone (LTHR ${D.hrZones.lthr}).</div>`,src('Strava (distance, time and heart rate streams)',GAR)):''),
+  (D.segRuns&&D.segRuns.length?card('c4','Run explorer, every 100 m',pill('Last '+D.segRuns.length+' runs'),`<div class="pick" id="segPick">${D.segRuns.map((r,i)=>`<button type="button" aria-pressed="${i==0}" data-i="${i}">${esc(fd(r.d))} · ${esc(r.n)}</button>`).join('')}</div><div id="xRoot" style="display:grid;gap:12px"><div class="xo" style="display:grid;gap:8px"></div><div class="qk" id="segQ"><button type="button" data-q="all">Whole run</button><button type="button" data-q="10">Fastest 1 km</button><button type="button" data-q="4">Fastest 400 m</button><button type="button" data-q="half2">Second half</button></div><div class="ch xc" style="min-height:230px"></div></div><div class="note">One bar per 100 m: taller is faster, colour is your heart-rate zone (LTHR ${D.hrZones.lthr}). Grey strip underneath is elevation. Tap a km split below to jump to it.</div><div id="segS" style="display:grid;gap:10px"></div><div class="x2"><div><h4>Km splits</h4><div id="segSp"></div></div><div><h4>Distance at each pace</h4><div id="segB"></div></div></div>`,src('Strava (distance, time and heart rate streams)',GAR)):''),
   card('c2','Fitness and fatigue',pill(`Form ${T.tsb}`,T.tsb>-10?'ok':'warn'),`<div class="ch" id="pmc" style="min-height:180px"></div><div class="legend"><span><span class="dot" style="background:var(--acc)"></span>Fitness (CTL)</span><span><span class="dot" style="background:#8A8F98"></span>Fatigue (ATL)</span></div>`,src('intervals.icu',GNOTE)),
   card('c2','Weekly volume, 13 weeks',pill('Run + ride'),`<div class="ch" id="wkV" style="min-height:180px"></div><div class="legend"><span><span class="dot" style="background:var(--acc)"></span>Run km</span><span><span class="dot" style="background:#8A8F98"></span>Ride and commute km ÷ 3</span></div>`,src('intervals.icu',GAR)),
   card('','Time by sport',pill('90 days'),`<div class="ch" id="dn" style="min-height:150px"></div><div class="legend">${spl.map(s=>`<span><span class="dot" style="background:${s.color}"></span>${esc(s.name)}</span>`).join('')}</div>`,src('intervals.icu',GAR)),
@@ -370,8 +420,10 @@ S.workouts=()=>{const wk=last(D.weeks,13),c=last(well.filter(r=>r.ctl!=null),90)
     h+=`<i data-t="${esc(fdl(ds)+'|'+(A.length?A.map(a=>a.type+' '+(a.km?a.km.toFixed(1)+' km':a.min+' min')).join(', ')+'|Load '+L:'No activity'))}" style="${L?`background:rgba(63,179,164,${(.25+.75*Math.min(1,L/mx)).toFixed(2)})`:''}${run?';box-shadow:inset 0 0 0 1.5px #F2F0EC':''}${ds>D.pulled?';opacity:.25':''}"></i>`}}
    hm.innerHTML=h;hm.querySelectorAll('i').forEach((el,i)=>{if(!RM)el.animate([{opacity:0,transform:'scale(.4)'},{opacity:1,transform:'scale(1)'}],{duration:400,delay:i*4,fill:'backwards'});bindTip(el,()=>esc(el.dataset.t).split('|').join('<br>'))})}
   const days=[...Array(7)].map((_,i)=>{const d=pd(weekStart);d.setDate(d.getDate()+i);return iso(d)});
-  if(D.segRuns&&D.segRuns.length){const show=i=>{segChart($('#segC'),D.segRuns[i]);$('#segS').innerHTML=segStats(D.segRuns[i]);$('#segS').querySelectorAll('[data-t]').forEach(el=>bindTip(el,()=>esc(el.dataset.t)));$('#segPick').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.i==i))};
-   $('#segPick').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});show(0)}
+  if(D.segRuns&&D.segRuns.length){let cur=0;const show=i=>{cur=i;const R=D.segRuns[i],root=$('#xRoot');root.querySelector('.xc').innerHTML='';explorer(root,R);$('#segS').innerHTML=segStats(R);$('#segSp').innerHTML=splitsHTML(R);$('#segB').innerHTML=bandsHTML(R);document.querySelectorAll('#segS [data-t],#segB [data-t]').forEach(el=>bindTip(el,()=>esc(el.dataset.t)));$('#segPick').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.i==i))};
+   $('#segPick').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
+   $('#segQ').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const R=D.segRuns[cur],N=R.seg.length,q=b.dataset.q;$('#xRoot')._set(q=='all'?null:q=='half2'?[Math.floor(N/2),N]:fastest(R,+q))});
+   $('#segSp').addEventListener('click',e=>{const b=e.target.closest('.spr[data-a]');if(b)$('#xRoot')._set([+b.dataset.a,+b.dataset.b])});show(0)}
   bars($('#ldB'),days.map(d=>{const L=D.acts.filter(a=>a.d==d).reduce((s,a)=>s+(a.load||0),0);return {label:DAY[pd(d).getDay()][0],parts:[{v:L,color:'#0d1a18'}],tip:`<b>${fdl(d)}</b><br>Load ${L}`}}),{noAxis:1});
  }}};
 S.race=()=>{const nw=D.planWeeks.find(w=>w[1]>weekStart)||pw;const nwEnd=iso(new Date(pd(nw[1]).getTime()+6*864e5));
@@ -421,7 +473,7 @@ const PURPOSE={today:'Should you train today, and what is coming up this week.',
 const ICON={};document.querySelectorAll('.nav').forEach(b=>ICON[b.dataset.s]=b.querySelector('svg').outerHTML);
 
 function countUp(root){root.querySelectorAll('[data-count]').forEach(el=>{const v=+el.dataset.count,dec=+(el.dataset.dec||0);if(RM||!isFinite(v)){el.textContent=v.toFixed(dec);return}const t0=performance.now();const st=t=>{const k=Math.min(1,(t-t0)/900),e=1-(1-k)**3;el.textContent=(v*e).toFixed(dec);if(k<1)requestAnimationFrame(st)};el.textContent=(0).toFixed(dec);requestAnimationFrame(st)})}
-function tilt(c){if(RM||matchMedia('(hover:none)').matches)return;c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;c.style.setProperty('--mx',x*100+'%');c.style.setProperty('--my',y*100+'%');c.style.transform=`perspective(900px) translateY(-4px) rotateX(${(.5-y)*4}deg) rotateY(${(x-.5)*4}deg)`});c.addEventListener('pointerleave',()=>c.style.transform='')}
+function tilt(c){if(RM||matchMedia('(hover:none)').matches||c.querySelector('.xc'))return;c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;c.style.setProperty('--mx',x*100+'%');c.style.setProperty('--my',y*100+'%');c.style.transform=`perspective(900px) translateY(-4px) rotateX(${(.5-y)*4}deg) rotateY(${(x-.5)*4}deg)`});c.addEventListener('pointerleave',()=>c.style.transform='')}
 function show(name){if(!S[name])name='today';const v=S[name]();
  app.innerHTML=`<div class="top"><span class="chip">${ICON[name]}${esc(LABEL[name])}</span><span class="date">${esc(v.date)}</span></div><p class="purpose">${esc(PURPOSE[name])}</p><h1>${esc(v.h[0])} <em>${esc(v.h[1])}</em></h1><div class="facts">${v.facts.join(' &nbsp;/&nbsp; ')}</div><div class="grid">${v.cards.join('')}</div>`;
  document.querySelectorAll('.nav').forEach(b=>b.setAttribute('aria-current',b.dataset.s==name));
