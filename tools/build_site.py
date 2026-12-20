@@ -10,6 +10,7 @@ head_extra = '''<meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#121314">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-512.png">
+<style>[hidden]{display:none!important}</style>
 '''
 lock = '''<div class="lock" id="lock" hidden>
  <div class="box">
