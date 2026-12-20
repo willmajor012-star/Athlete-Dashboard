@@ -1,4 +1,4 @@
 node_modules/
 .netlify/
 netlify/functions/data/data.json
-tools/make_data.py
+netlify/functions/data/segs.json

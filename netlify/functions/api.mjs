@@ -8,6 +8,7 @@ import {
 } from '@simplewebauthn/server';
 import crypto from 'node:crypto';
 import data from './data/data.json' with { type: 'json' };
+import segs from './data/segs.json' with { type: 'json' };
 
 export const config = { path: '/api/*' };
 
@@ -80,6 +81,13 @@ export default async (req) => {
   if (route === 'logout') return json({ ok: true }, 200, { 'set-cookie': cookie('sess', '', 0) });
 
 
+  if (route === 'seg') {
+    if (readSigned(ck.sess) !== 'ok') return json({ error: 'locked' }, 401);
+    const d = url.searchParams.get('d') || '', km = +url.searchParams.get('km') || 0;
+    const c = (segs[d] || []).filter((x) => Math.abs(x[0] - km) <= Math.max(0.3, km * 0.05)).sort((a, b) => Math.abs(a[0] - km) - Math.abs(b[0] - km))[0];
+    if (!c) return json({ error: 'No second-by-second file for this run in your Garmin export.' }, 404);
+    return json({ d, km: c[0], alt0: c[1], seg: c[2] });
+  }
   if (route.startsWith('strava/')) {
     const s = sv(), sub = route.slice(7), ok = readSigned(ck.sess) === 'ok';
     if (sub === 'callback') {
