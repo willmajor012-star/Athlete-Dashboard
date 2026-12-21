@@ -55,7 +55,15 @@ async function stravaToken() {
 }
 async function sget(path, at) { const r = await fetch(SA + '/api/v3' + path, { headers: { authorization: 'Bearer ' + at } }); if (!r.ok) throw Object.assign(new Error('Strava ' + r.status), { status: r.status }); return r.json(); }
 function segments(d, t, h, alt) {
-  const mv = [0]; for (let k = 1; k < d.length; k++) { const dd = d[k] - d[k - 1], dt = t[k] - t[k - 1]; mv.push(mv[k - 1] + (dt <= 0 || dd / dt > 1 ? dt : dd / 2.5)); }
+  // 'Stopped' is judged over a few samples: watches repeat a distance for a second then jump.
+  const n = d.length, mv = [0];
+  for (let k = 1; k < n; k++) {
+    const dd = d[k] - d[k - 1], dt = t[k] - t[k - 1];
+    if (dt <= 0) { mv.push(mv[k - 1]); continue; }
+    if (dt > 10) { mv.push(mv[k - 1] + (dd / dt > 1 ? dt : dd / 2.5)); continue; }
+    const a = Math.max(0, k - 4), b = Math.min(n - 1, k + 3), wt = t[b] - t[a], ws = wt > 0 ? (d[b] - d[a]) / wt : 0;
+    mv.push(mv[k - 1] + (ws > 1 ? dt : dd / 2.5));
+  }
   const at = (x, a) => { for (let k = 1; k < d.length; k++) if (d[k] >= x) { const f = (x - d[k - 1]) / Math.max(0.01, d[k] - d[k - 1]); return a[k - 1] + f * (a[k] - a[k - 1]); } return a[a.length - 1]; };
   const out = []; let prev = 0, pm = at(0, mv), k0 = 0;
   for (let e = 100; e <= d[d.length - 1] + 1e-6; e += 100) {
@@ -63,6 +71,12 @@ function segments(d, t, h, alt) {
     out.push([Math.round((m - pm) * 10), h ? Math.round(n ? s / n : at(e, h)) : 0, alt ? Math.round(at(e, alt) * 10) / 10 : 0]); prev = e; pm = m;
   }
   return out;
+}
+function despike(seg) {
+  const ps = seg.map((x) => x[0]).filter((x) => x > 0).sort((a, b) => a - b); if (!ps.length) return seg;
+  const med = ps[Math.floor(ps.length / 2)];
+  seg.forEach((x, i) => { if (x[0] > 0 && x[0] < 0.62 * med) { const nb = seg.slice(Math.max(0, i - 2), i + 3).filter((y, j) => y !== x && y[0] >= 0.62 * med).map((y) => y[0]).sort((a, b) => a - b); if (nb.length) x[0] = nb[Math.floor(nb.length / 2)]; } });
+  return seg;
 }
 
 
@@ -143,6 +157,14 @@ function merge(base, L) {
   D.weeks = Object.keys(wk).sort().map((k) => ({ w: k, run: r1(wk[k].run), ride: r1(wk[k].ride), other: r1(wk[k].other), load: wk[k].load, runs: wk[k].runs }));
   const sp = {}; for (const a of D.acts) sp[a.type] = (sp[a.type] || 0) + a.min / 60;
   D.split = Object.fromEntries(Object.entries(sp).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, r1(v)]));
+  // history (Analyse, pace trend, training bands): add runs newer than the Garmin export
+  const lastHist = D.hist.length ? D.hist[D.hist.length - 1][0] : '';
+  for (const x of full.filter((y) => y.type === 'Run' && y.distance > 500).sort((a, b) => (a.start_date_local < b.start_date_local ? -1 : 1))) {
+    const d = x.start_date_local.slice(0, 10); if (d <= lastHist) continue;
+    D.hist.push([d, r1(x.distance / 1000, 2), x.moving_time || 0, x.average_heartrate ?? null, x.total_elevation_gain != null ? Math.round(x.total_elevation_gain) : null, x.name || 'Run',
+      x.average_cadence ? Math.round(x.average_cadence * 2) : null, x.average_stride != null ? r1(x.average_stride, 2) : null, x.average_stance_time != null ? Math.round(x.average_stance_time) : null,
+      x.average_vertical_oscillation != null ? r1(x.average_vertical_oscillation / 10) : null, null, null, null, x.icu_average_watts ?? null, null, x.max_heartrate ?? null, null]);
+  }
   // plan from the intervals.icu calendar (BackStraight pushes workouts there)
   if (L.ev && L.ev.length) {
     const plan = L.ev.map((e) => ({ d: e.start_date_local.slice(0, 10), name: (e.name || '').replace(/×/g, 'x').replace(/—/g, '-'), km: r1((e.distance || 0) / 1000), desc: (e.description || '').slice(0, 400) }));
@@ -209,7 +231,28 @@ export default async (req) => {
     if (readSigned(ck.sess) !== 'ok') return json({ error: 'locked' }, 401);
     const d = url.searchParams.get('d') || '', km = +url.searchParams.get('km') || 0;
     const c = (segs[d] || []).filter((x) => Math.abs(x[0] - km) <= Math.max(0.3, km * 0.05)).sort((a, b) => Math.abs(a[0] - km) - Math.abs(b[0] - km))[0];
-    if (!c) return json({ error: 'No second-by-second file for this run in your Garmin export.' }, 404);
+    if (!c) {
+      const key = await icuS().get('key');
+      if (!key) return json({ error: 'No second-by-second file for this run yet. Turn on live sync at the top of the page.' }, 404);
+      try {
+        const list = await icuGet(key, `/activities?oldest=${d}&newest=${d}`);
+        const run = list.filter((x) => x.type === 'Run' && x.distance).sort((a, b) => Math.abs(a.distance / 1000 - km) - Math.abs(b.distance / 1000 - km))[0];
+        if (!run) return json({ error: 'intervals.icu has no run on this day.' }, 404);
+        const ck2 = 'seg/' + run.id, hit = await icuS().get(ck2, { type: 'json' });
+        if (hit) return json(hit);
+        const r = await fetch(`https://intervals.icu/api/v1/activity/${run.id}/streams?types=time,distance,heartrate,altitude`, { headers: { authorization: 'Basic ' + Buffer.from('API_KEY:' + key).toString('base64') } });
+        if (!r.ok) return json({ error: 'intervals.icu would not send the detail for this run (' + r.status + ').' }, 502);
+        const raw = await r.json(), S = {};
+        for (const x of Array.isArray(raw) ? raw : Object.entries(raw).map(([type, data]) => ({ type, data }))) S[x.type] = x.data;
+        if (!S.time || !S.distance) return json({ error: 'This run has no distance stream in intervals.icu.' }, 404);
+        const T = [], Dd = [], H = [], A = [];
+        S.time.forEach((tt, i) => { const dv = S.distance[i]; if (tt == null || dv == null) return; T.push(tt); Dd.push(Math.max(dv, Dd.length ? Dd[Dd.length - 1] : 0)); H.push(S.heartrate ? S.heartrate[i] || 0 : 0); A.push(S.altitude ? S.altitude[i] ?? 0 : 0); });
+        if (Dd.length < 30) return json({ error: 'Not enough detail in this run.' }, 404);
+        const out = { d, km: Math.round(Dd[Dd.length - 1] / 10) / 100, alt0: A[0] || 0, seg: despike(segments(Dd, T, S.heartrate ? H : null, S.altitude ? A : null)), src: 'intervals.icu' };
+        await icuS().setJSON(ck2, out);
+        return json(out);
+      } catch (e) { return json({ error: e.message }, 502); }
+    }
     return json({ d, km: c[0], alt0: c[1], seg: c[2] });
   }
   if (route.startsWith('strava/')) {
