@@ -176,7 +176,7 @@ function merge(base, L) {
   const lr = runs[runs.length - 1];
   if (lr && lr.d > D.lastRun.d) {
     const mm = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
-    D.lastRun = { name: lr.name, d: lr.d, km: lr.km, time: mm(lr.min * 60), pace: lr.pace ? mm(lr.pace) : '', cad: null, hr: lr.hr, note: '', prs: null, route: null, trimmed: 0 };
+    D.lastRun = { name: lr.name, d: lr.d, km: lr.km, time: mm(lr.min * 60), pace: lr.pace ? mm(lr.pace) : '', cad: null, hr: lr.hr, note: '', prs: null, route: null, trimmed: 0, src: 'Garmin via intervals.icu' };
   }
   // coach notes that quote today's numbers are rewritten from the fresh data
   if (last.d !== base.today.d) {
