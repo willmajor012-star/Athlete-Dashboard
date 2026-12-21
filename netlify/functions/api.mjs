@@ -334,7 +334,7 @@ export default async (req) => {
   }
   if (route === 'login/options') {
     const list = await creds(); if (!list.length) return json({ error: 'no-devices' }, 409);
-    const opts = await generateAuthenticationOptions({ rpID, userVerification: 'required', allowCredentials: list.map((c) => ({ id: c.id, transports: c.transports })) });
+    const opts = await generateAuthenticationOptions({ rpID, userVerification: 'required', allowCredentials: list.map((c) => ({ id: c.id, transports: [...new Set([...(c.transports || []), 'hybrid', 'internal'])] })) });
     return json(opts, 200, { 'set-cookie': cookie('chal', signed('auth:' + opts.challenge, 300), 300) });
   }
   if (route === 'login/verify') {
