@@ -65,6 +65,113 @@ function segments(d, t, h, alt) {
   return out;
 }
 
+
+// ---- Live sync from intervals.icu (Will's own API key, saved once from the dashboard, kept in Blobs) ----
+const icuS = () => getStore({ name: 'icu', consistency: 'strong' });
+const ATH = 'i408567';
+const LIVE_MIN = 30; // minutes a pull stays fresh
+const ymd = (d) => d.toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+async function icuGet(key, path) {
+  const r = await fetch('https://intervals.icu/api/v1/athlete/' + ATH + path, { headers: { authorization: 'Basic ' + Buffer.from('API_KEY:' + key).toString('base64') } });
+  if (!r.ok) throw Object.assign(new Error(r.status === 401 || r.status === 403 ? 'intervals.icu did not accept the API key.' : 'intervals.icu error ' + r.status), { status: r.status });
+  return r.json();
+}
+async function pullLive(force) {
+  const key = await icuS().get('key');
+  if (!key) return null;
+  if (!force) { const c = await icuS().get('cache', { type: 'json' }); if (c && Date.now() - c.at < LIVE_MIN * 60e3) return c; }
+  const today = ymd(new Date());
+  const [well, acts, ev] = await Promise.all([
+    icuGet(key, `/wellness?oldest=${addDays(today, -160)}&newest=${today}`),
+    icuGet(key, `/activities?oldest=${addDays(today, -100)}&newest=${today}`),
+    icuGet(key, `/events?oldest=${addDays(today, -30)}&newest=${addDays(today, 150)}&category=WORKOUT`),
+  ]);
+  const c = { at: Date.now(), today, well, acts, ev };
+  await icuS().setJSON('cache', c);
+  return c;
+}
+const r1 = (x, n = 1) => (x == null ? null : Math.round(x * 10 ** n) / 10 ** n);
+const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+function zs(vals, v) { vals = vals.filter((x) => x != null); if (v == null || vals.length < 14) return null; const m = mean(vals); const sd = Math.sqrt(mean(vals.map((x) => (x - m) ** 2))) || 1; return (v - m) / sd; }
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const TYPE = { Run: 'Run', Ride: 'Ride', EBikeRide: 'E-bike', GravelRide: 'Ride', VirtualRide: 'Ride', Golf: 'Golf', Padel: 'Padel', Walk: 'Walk', WeightTraining: 'Strength' };
+function merge(base, L) {
+  const D = structuredClone(base);
+  // wellness and Claude's readiness (same formula as the build script)
+  let well = L.well.map((r) => ({ d: r.id, hrv: r.hrv ?? null, rhr: r.restingHR ?? null, sleep: r.sleepSecs ? r1(r.sleepSecs / 3600, 2) : null, ss: r.sleepScore ?? null, ctl: r1(r.ctl), atl: r1(r.atl), vo2: r.vo2max ?? null, steps: r.steps ?? null }));
+  well.forEach((r, i) => {
+    const prior = well.slice(Math.max(0, i - 60), i);
+    const zh = zs(prior.map((p) => p.hrv), r.hrv), zr = zs(prior.map((p) => p.rhr), r.rhr), zz = zs(prior.map((p) => p.sleep), r.sleep);
+    const tsb = r.ctl == null ? null : r.ctl - r.atl;
+    if (zh == null || zr == null || zz == null) { r.ready = null; return; }
+    const hp = clamp(8 * zh, -20, 20), rp = clamp(-6 * zr, -15, 15), sp = clamp(5 * zz, -12, 12), fp = clamp(0.4 * (tsb || 0), -10, 5);
+    r.ready = Math.round(clamp(65 + hp + rp + sp + fp, 0, 100));
+    r.drv = { hrv: Math.round(hp), rhr: Math.round(rp), sleep: Math.round(sp), form: Math.round(fp) };
+    r.tsb = r1(tsb);
+  });
+  const withReady = well.filter((r) => r.ready != null);
+  if (!withReady.length) return D;
+  const last = withReady[withReady.length - 1], idx = well.indexOf(last), bw = well.slice(Math.max(0, idx - 60), idx);
+  const bl = (k, n = 1) => { const v = bw.map((p) => p[k]).filter((x) => x != null); return v.length ? r1(mean(v), n) : null; };
+  well = well.slice(-91);
+  // carry VO2max forward on days the watch didn't send one
+  let vo2 = null; for (const r of well) { if (r.vo2 != null) vo2 = r.vo2; }
+  D.well = well;
+  D.baseline = { hrv: bl('hrv'), rhr: bl('rhr'), sleep: bl('sleep', 2), ss: bl('ss') };
+  D.today = { d: last.d, ready: last.ready, drv: last.drv, hrv: last.hrv, rhr: last.rhr, sleep: last.sleep, ss: last.ss, ctl: last.ctl, atl: last.atl, tsb: last.tsb, vo2: last.vo2 ?? vo2 };
+  // activities: keep the Strava list from the last build, add anything newer from intervals.icu (Garmin)
+  const full = L.acts.filter((x) => x.type);
+  const byStrava = new Map(full.filter((x) => x.strava_id).map((x) => [String(x.strava_id), x]));
+  D.acts.forEach((a) => { const x = byStrava.get(String(a.id)); if (x) { a.load = x.icu_training_load ?? a.load; a.hr = x.average_heartrate ?? a.hr; } });
+  const lastKey = D.acts.length ? D.acts[D.acts.length - 1].d + D.acts[D.acts.length - 1].t : '';
+  for (const x of full) {
+    const d = x.start_date_local.slice(0, 10), t = x.start_date_local.slice(11, 16);
+    if (d + t <= lastKey || D.acts.some((a) => String(a.id) === String(x.strava_id))) continue;
+    const km = (x.distance || 0) / 1000;
+    D.acts.push({ id: x.id, d, t, type: TYPE[x.type] || x.type, name: x.name, km: r1(km, 2), min: Math.round((x.moving_time || 0) / 60), load: x.icu_training_load ?? null, hr: x.average_heartrate ?? null, pace: x.type === 'Run' && km ? Math.round(x.moving_time / km) : null, src: 'Garmin via intervals.icu' });
+  }
+  const cut = addDays(L.today, -92);
+  D.acts = D.acts.filter((a) => a.d >= cut).sort((a, b) => (a.d + a.t < b.d + b.t ? -1 : 1));
+  const wk = {};
+  for (const a of D.acts) {
+    const dd = new Date(a.d + 'T12:00:00Z'), m = addDays(a.d, -((dd.getUTCDay() + 6) % 7));
+    const W = (wk[m] ||= { run: 0, ride: 0, other: 0, load: 0, runs: 0 });
+    if (a.type === 'Run') { W.run += a.km; W.runs++; } else if (a.type === 'Ride' || a.type === 'E-bike') W.ride += a.km; else W.other += a.min / 60;
+    W.load += a.load || 0;
+  }
+  D.weeks = Object.keys(wk).sort().map((k) => ({ w: k, run: r1(wk[k].run), ride: r1(wk[k].ride), other: r1(wk[k].other), load: wk[k].load, runs: wk[k].runs }));
+  const sp = {}; for (const a of D.acts) sp[a.type] = (sp[a.type] || 0) + a.min / 60;
+  D.split = Object.fromEntries(Object.entries(sp).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, r1(v)]));
+  // plan from the intervals.icu calendar (BackStraight pushes workouts there)
+  if (L.ev && L.ev.length) {
+    const plan = L.ev.map((e) => ({ d: e.start_date_local.slice(0, 10), name: (e.name || '').replace(/×/g, 'x').replace(/—/g, '-'), km: r1((e.distance || 0) / 1000), desc: (e.description || '').slice(0, 400) }));
+    const keep = D.plan.filter((p) => p.d < addDays(L.today, -30));
+    D.plan = keep.concat(plan).sort((a, b) => (a.d < b.d ? -1 : 1));
+  }
+  // newest run card
+  const runs = D.acts.filter((a) => a.type === 'Run');
+  const lr = runs[runs.length - 1];
+  if (lr && lr.d > D.lastRun.d) {
+    const mm = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+    D.lastRun = { name: lr.name, d: lr.d, km: lr.km, time: mm(lr.min * 60), pace: lr.pace ? mm(lr.pace) : '', cad: null, hr: lr.hr, note: '', prs: null, route: null, trimmed: 0 };
+  }
+  // coach notes that quote today's numbers are rewritten from the fresh data
+  if (last.d !== base.today.d) {
+    const B = D.baseline, T = D.today;
+    const rd = T.ready >= 70 ? 'good to train as planned' : T.ready >= 57 ? 'fine for the planned session, keep easy days easy' : 'a day to back off: run the session by feel or swap it for easy miles';
+    const todayPlan = D.plan.find((p) => p.d === L.today);
+    D.coach.today = `Readiness is ${T.ready} (your normal is about 65), so it's ${rd}. ${todayPlan ? 'Today: ' + todayPlan.name + '.' : 'Nothing planned today.'}`;
+    const hrvTxt = T.hrv == null || B.hrv == null ? '' : T.hrv >= B.hrv ? `HRV (${Math.round(T.hrv)} ms) is at or above your ${B.hrv} ms baseline.` : `HRV (${Math.round(T.hrv)} ms) is below your ${B.hrv} ms baseline.`;
+    const slTxt = T.sleep == null || B.sleep == null ? '' : ` Sleep was ${T.sleep.toFixed(1)} h against your ${B.sleep.toFixed(1)} h norm.`;
+    const rhTxt = T.rhr == null || B.rhr == null ? '' : ` Resting HR is ${T.rhr} bpm (normal ${B.rhr}).`;
+    D.coach.health = (hrvTxt + slTxt + rhTxt).trim() || D.coach.health;
+  }
+  D.pulled = L.today;
+  D.live = { at: L.at, src: 'intervals.icu' };
+  return D;
+}
+
 export default async (req) => {
   if (!secret() || !process.env.SETUP_CODE) return json({ error: 'Server not configured' }, 500);
   const url = new URL(req.url), route = url.pathname.replace(/^\/api\//, '');
@@ -73,7 +180,24 @@ export default async (req) => {
 
   if (route === 'data') {
     if (readSigned(ck.sess) !== 'ok') return json({ error: 'locked' }, 401);
-    return json(data);
+    try { const L = await pullLive(false); if (L) return json(merge(data, L)); }
+    catch (e) { return json({ ...data, liveError: e.message }); }
+    return json({ ...data, liveOff: true });
+  }
+  if (route === 'refresh') {
+    if (readSigned(ck.sess) !== 'ok') return json({ error: 'locked' }, 401);
+    if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+    try { const L = await pullLive(true); if (!L) return json({ error: 'Live sync is not connected yet.' }, 409); return json({ ok: true, latest: L.well.filter((r) => r.hrv != null || r.sleepSecs != null).map((r) => r.id).pop() }); }
+    catch (e) { return json({ error: e.message }, e.status === 401 || e.status === 403 ? 400 : 502); }
+  }
+  if (route === 'icu/key') {
+    if (readSigned(ck.sess) !== 'ok') return json({ error: 'locked' }, 401);
+    if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+    const key = String(body.key || '').trim();
+    if (!/^[A-Za-z0-9]{10,80}$/.test(key)) return json({ error: 'That does not look like an intervals.icu API key.' }, 400);
+    try { await icuGet(key, '/wellness?oldest=' + addDays(ymd(new Date()), -1)); } catch (e) { return json({ error: e.message }, 400); }
+    await icuS().set('key', key); await icuS().delete('cache');
+    return json({ ok: true });
   }
   if (route === 'status') {
     return json({ unlocked: readSigned(ck.sess) === 'ok', devices: (await creds()).length });

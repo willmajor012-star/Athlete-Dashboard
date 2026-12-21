@@ -94,6 +94,9 @@ canvas{display:block;width:100%;height:100%}
 .pick button{flex:none;height:32px;border-radius:16px;border:1px solid var(--line);background:none;color:var(--mute);font-size:13px;font-weight:600;padding:0 12px;cursor:pointer;white-space:nowrap}
 .pick button[aria-pressed=true]{background:var(--ink);color:#121314;border-color:var(--ink)}
 .pick button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sync{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;font-size:13px;color:var(--mute);margin:-4px 0 10px}.sync b{color:var(--ink)}.sync .dot{width:8px;height:8px;border-radius:4px;flex:none}
+.sync button,.sync-form button{height:32px;border-radius:16px;border:1px solid var(--acc);background:none;color:var(--acc);font-weight:600;font-size:13px;padding:0 14px;cursor:pointer}
+.sync-form{display:grid;gap:8px;max-width:520px;margin:0 0 14px;font-size:14px;color:var(--mute)}.sync-form p{margin:0}.sync-form input{height:40px;border-radius:10px;border:1px solid var(--line);background:#121314;color:var(--ink);padding:0 10px;font-size:15px}.sync-form button{justify-self:start}
 .rnav{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center}.rnav select{grid-column:1/-1;grid-row:1}
 .rnav button{height:40px;border-radius:12px;border:1px solid var(--line);background:#121314;color:var(--ink);font-size:14px;font-weight:600;padding:0 12px;cursor:pointer;white-space:nowrap}
 .rnav button:disabled{opacity:.35;cursor:default}
@@ -172,6 +175,26 @@ window.DATA = __DATA__;
 </script>
 <script>
 function boot(DATA){
+function syncBar(){
+ const tm=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});
+ if(D.live)return `<div class="sync"><span class="dot" style="background:var(--ok)"></span><span>Live from your watch via intervals.icu, checked ${tm(D.live.at)}. Latest night: <b>${fdl(D.today.d)}</b></span><button type="button" id="syncGo">Refresh</button></div><div class="sub" id="syncMsg"></div>`;
+ if(D.liveError)return `<div class="sync"><span class="dot" style="background:var(--warn)"></span><span>Couldn't reach intervals.icu (${esc(D.liveError)}). Showing data from ${fd(D.pulled)}.</span><button type="button" id="syncGo">Try again</button></div><div class="sub" id="syncMsg"></div>`;
+ if(D.liveOff)return `<div class="sync"><span class="dot" style="background:var(--warn)"></span><span>Snapshot from ${fd(D.pulled)}. New data won't appear until live sync is on.</span><button type="button" id="syncSet">Turn on</button></div>
+  <form class="sync-form" id="syncForm" hidden><p>One-off step. In intervals.icu, open <b>Settings</b>, scroll to <b>Developer Settings</b> and copy your <b>API Key</b>. Paste it here. It's kept on your locked dashboard's server only, never in the page or on GitHub.</p><input type="password" id="syncKey" autocomplete="off" placeholder="Paste API key" aria-label="intervals.icu API key"><button type="submit">Save and sync</button><div class="sub" id="syncMsg"></div></form>`;
+ return '';
+}
+document.addEventListener('click',async e=>{
+ const go=e.target.closest('#syncGo'),set=e.target.closest('#syncSet');
+ if(set){const f=document.querySelector('#syncForm');f.hidden=!f.hidden;if(!f.hidden)f.querySelector('input').focus();return}
+ if(go){go.disabled=true;go.textContent='Syncing...';const m=document.querySelector('#syncMsg');
+  try{const r=await fetch('/api/refresh',{method:'POST',credentials:'same-origin'});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Sync failed');location.reload()}
+  catch(err){go.disabled=false;go.textContent='Try again';if(m)m.textContent=err.message}}
+});
+document.addEventListener('submit',async e=>{if(e.target.id!=='syncForm')return;e.preventDefault();const m=document.querySelector('#syncMsg'),b=e.target.querySelector('button');
+ b.disabled=true;m.textContent='Checking the key with intervals.icu...';
+ try{const r=await fetch('/api/icu/key',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({key:document.querySelector('#syncKey').value})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not save');m.textContent='Connected. Loading your latest data...';location.reload()}
+ catch(err){b.disabled=false;m.textContent=err.message}});
+
 
 const D=DATA, $=s=>document.querySelector(s), app=$('#app'), tip=$('#tip');
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -413,7 +436,7 @@ S.today=()=>{const [st,sc]=status(T.ready);
   card('','VO2max',pill('Stable','ok'),`${num(T.vo2,0,'ml/kg/min')}<div class="ch" id="vo2" style="min-height:70px"></div>`,src('intervals.icu',GAR)),
   card('','Weight',pill('Manual'),`<div class="big" id="wBig"></div><div class="sub" id="wSub"></div><form class="in-row" id="wForm"><input id="wIn" type="number" step="0.1" min="40" max="120" inputmode="decimal" aria-label="Weight in kg" placeholder="kg"><button class="btn" type="submit">Log</button></form>`,'<div class="ft" id="wSrc"></div>'),
   card('c4','This week, day by day',pill(pw?`Week ${D.planWeeks.indexOf(pw)+1} of 14`:''),`<div class="wk">${weekDays()}</div>`,src('BackStraight plan via intervals.icu','Strava')),
-  card('c2 r2','Last run',pill(`${D.lastRun.prs} Strava PRs`,'acc'),`<div class="in-row" style="gap:22px;flex-wrap:wrap">${num(D.lastRun.km,2,'km')}<div><div class="ttl">${esc(D.lastRun.name)}</div><div class="sub">${fdl(D.lastRun.d)} · ${D.lastRun.time} moving · ${D.lastRun.pace}/km · ${D.lastRun.cad} spm</div></div></div><div class="ch" id="map" style="min-height:240px"></div><div class="note">Route trimmed ${D.lastRun.trimmed} m at each end.</div>`,src('Strava',GAR)),
+  card('c2 r2','Last run',(D.lastRun.prs?pill(`${D.lastRun.prs} Strava PRs`,'acc'):pill('Newest run')),`<div class="in-row" style="gap:22px;flex-wrap:wrap">${num(D.lastRun.km,2,'km')}<div><div class="ttl">${esc(D.lastRun.name)}</div><div class="sub">${fdl(D.lastRun.d)} · ${D.lastRun.time} moving${D.lastRun.pace?' · '+D.lastRun.pace+'/km':''}${D.lastRun.cad?' · '+D.lastRun.cad+' spm':''}${D.lastRun.hr?' · '+Math.round(D.lastRun.hr)+' bpm':''}</div></div></div>${D.lastRun.route?`<div class="ch" id="map" style="min-height:240px"></div><div class="note">Route trimmed ${D.lastRun.trimmed} m at each end.</div>`:`<div class="note">Open it in the Run explorer on Workouts for every 100 m. The route map fills in at the next full rebuild.</div>`}`,src(D.lastRun.route?'Strava':'Garmin via intervals.icu',GAR)),
   coachCard('today'),
   card('c2','Next 7 days',pill(pw?`Week ${D.planWeeks.indexOf(pw)+2} next`:''),`<div class="list">${next7.map(p=>`<div class="sess"><span class="m">${fdl(p.d)}</span><span>${esc(p.name)}</span><span class="m">${p.km?p.km+' km':''}</span><span class="x"></span></div>`).join('')||'<div class="sub">Nothing planned.</div>'}</div><div class="note">Days not listed are rest days.</div>`,src('BackStraight plan via intervals.icu')),
  ],after(){
@@ -422,7 +445,7 @@ S.today=()=>{const [st,sc]=status(T.ready);
   bars($('#wkBars'),days.map(d=>{const A=D.acts.filter(a=>a.d==d),r=A.filter(a=>a.type=='Run').reduce((s,a)=>s+a.km,0),b=A.filter(a=>/Ride|E-bike/.test(a.type)).reduce((s,a)=>s+a.km,0),p=planOn(d);
    return {label:DAY[pd(d).getDay()],parts:[{v:r,color:'var(--acc)'},{v:b/3,color:'#8A8F98'}],tip:`<b>${fdl(d)}</b><br>Run: ${r.toFixed(1)} km<br>Ride/commute: ${b.toFixed(1)} km<br>Plan: ${p?esc(p.name)+(p.km?' ('+p.km+' km)':''):'Rest'}${b?'<br><span style="opacity:.7">Ride bars drawn at 1/3 scale</span>':''}`}}));
   const v=last(well.filter(r=>r.vo2!=null),30);line($('#vo2'),v.map(r=>r.d),[{name:'VO2max',vals:v.map(r=>r.vo2),color:'var(--acc)'}],{min:50,max:62});
-  routeMap($('#map'),D.lastRun.route,Object.assign(new String(D.lastRun.name),{trim:D.lastRun.trimmed}));
+  if(D.lastRun.route)routeMap($('#map'),D.lastRun.route,Object.assign(new String(D.lastRun.name),{trim:D.lastRun.trimmed}));
   document.querySelectorAll('[data-k]').forEach(c=>{try{c.checked=localStorage.getItem(c.dataset.k)=='1'}catch(e){}c.onchange=()=>{try{localStorage.setItem(c.dataset.k,c.checked?'1':'0')}catch(e){}}});
   const wShow=()=>{let log=[];try{log=JSON.parse(localStorage.getItem('weightLog')||'[]')}catch(e){}const l=log.at(-1);
    if(l){$('#wBig').innerHTML=`<span data-count="${l.kg}" data-dec="1">${l.kg.toFixed(1)}</span><small>kg</small>`;$('#wSub').textContent=`Logged ${fd(l.d)}. Watch scale last showed ${D.athlete.weightDevice.kg} kg on ${fd(D.athlete.weightDevice.d)}.`;$('#wSrc').textContent='Your entry, saved in this browser'}
@@ -664,7 +687,7 @@ const ICON={};document.querySelectorAll('.nav').forEach(b=>ICON[b.dataset.s]=b.q
 function countUp(root){root.querySelectorAll('[data-count]').forEach(el=>{const v=+el.dataset.count,dec=+(el.dataset.dec||0);if(RM||!isFinite(v)){el.textContent=v.toFixed(dec);return}const t0=performance.now();const st=t=>{const k=Math.min(1,(t-t0)/900),e=1-(1-k)**3;el.textContent=(v*e).toFixed(dec);if(k<1)requestAnimationFrame(st)};el.textContent=(0).toFixed(dec);requestAnimationFrame(st)})}
 function tilt(c){if(RM||matchMedia('(hover:none)').matches||c.querySelector('.xc,#aCh,.tbl,.fl,details'))return;c.addEventListener('pointermove',e=>{const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;c.style.setProperty('--mx',x*100+'%');c.style.setProperty('--my',y*100+'%');c.style.transform=`perspective(900px) translateY(-4px) rotateX(${(.5-y)*4}deg) rotateY(${(x-.5)*4}deg)`});c.addEventListener('pointerleave',()=>c.style.transform='')}
 function show(name){if(!S[name])name='today';const v=S[name]();
- app.innerHTML=`<div class="top"><span class="chip">${ICON[name]}${esc(LABEL[name])}</span><span class="date">${esc(v.date)}</span></div><p class="purpose">${esc(PURPOSE[name])}</p><h1>${esc(v.h[0])} <em>${esc(v.h[1])}</em></h1><div class="facts">${v.facts.join(' &nbsp;/&nbsp; ')}</div><div class="grid">${v.cards.join('')}</div>`;
+ app.innerHTML=`<div class="top"><span class="chip">${ICON[name]}${esc(LABEL[name])}</span><span class="date">${esc(v.date)}</span></div>${syncBar()}<p class="purpose">${esc(PURPOSE[name])}</p><h1>${esc(v.h[0])} <em>${esc(v.h[1])}</em></h1><div class="facts">${v.facts.join(' &nbsp;/&nbsp; ')}</div><div class="grid">${v.cards.join('')}</div>`;
  document.querySelectorAll('.nav').forEach(b=>b.setAttribute('aria-current',b.dataset.s==name));
  app.querySelectorAll('.card').forEach((c,i)=>{c.style.animationDelay=(RM?0:i*50)+'ms';c.classList.add('in');tilt(c)});
  try{v.after()}catch(e){console.error(e)}countUp(app);hideTip();
